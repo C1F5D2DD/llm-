@@ -904,7 +904,6 @@ class Viewer(ctk.CTk):
                 # 误开新标签页，实测两次卡在「超星智能体」页）
                 self._guard_page()
 
-                img = capture.get_frame()
                 extra = self._drain_inbox()
                 # 画面是不是冻住了。这个事实**必须告诉模型**：截图冻住时，
                 # 它看到的"页面没变化"不是它动作没用，而是截图早就停了——
@@ -1123,9 +1122,21 @@ class Viewer(ctk.CTk):
                         self._last_facts_changed = False
                         return ("（现在没有元素编号了，请用 x / y 坐标点击；"
                                 "target 字段不再支持。对照网格刻度量一下目标中心再点）")
-                    cx, cy = int(action["x"]), int(action["y"])
+                    x0, y0 = int(action["x"]), int(action["y"])
+                    cx, cy = x0, y0
+                    # 坐标对齐：DOM 里的元素位置比模型读网格准得多。把点吸附到
+                    # 最近可点元素的中心（只修正坐标，模型仍看不到任何编号）。
+                    # 日志实测 83% 的点击"没变化"，不少就是坐标差 10~60px。
+                    try:
+                        snap = wc.snap_click_target(x0, y0)
+                    except Exception:
+                        snap = None
+                    if snap:
+                        cx, cy = int(snap["x"]), int(snap["y"])
                     wc.click(cx, cy, settle=0.6)
                     desc = f"已点击 ({cx}, {cy})"
+                    if (cx, cy) != (x0, y0):
+                        desc += (f"（你给的坐标 ({x0}, {y0}) 已对齐到最近可点元素的中心）")
                     clicked_at = (cx, cy)
                 elif t == "scroll":
                     n = int(action.get("notches", 3))
@@ -1233,6 +1244,28 @@ class Viewer(ctk.CTk):
         if o is not None and n2 is not None and o != n2:
             changed = True
             out.append(f"内部滚动 {n2 - o:+d}px")
+        # ---- 视频状态（点播放/暂停不改变上面任何一项，会被误报成"没变化"）----
+        ov, nv = old.get("v"), new.get("v")
+        if isinstance(ov, dict) and isinstance(nv, dict):
+            def vstate(v):
+                if v.get("ended"):
+                    return "已播完"
+                return "已暂停" if v.get("paused") else "正在播放"
+            if vstate(ov) != vstate(nv):
+                changed = True
+                out.append(f"视频 {vstate(ov)} -> {vstate(nv)}")
+        # ---- 页面内容签名（文字总长 + 元素数）----
+        # 切标签、题目换页、iframe 里加载出新内容都不改地址/勾选/弹窗，
+        # 以前全被报成"没变化"（日志里 83% 的点击都是这个结论）。
+        # 这里只比长度和数量，不比对文字本身（字体加密，文字不可信）。
+        ots, nts = num(old, "ts"), num(new, "ts")
+        oec, nec = num(old, "ec"), num(new, "ec")
+        if ots is not None and nts is not None and ots != nts:
+            changed = True
+            out.append(f"页面文字量 {ots} -> {nts}")
+        if oec is not None and nec is not None and oec != nec:
+            changed = True
+            out.append(f"页面元素数 {oec} -> {nec}")
 
         self._last_facts_changed = changed
         if not out:

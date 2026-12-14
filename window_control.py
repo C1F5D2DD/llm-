@@ -29,6 +29,7 @@ from typing import Optional
 __all__ = ["init", "find_hwnd", "list_pids", "click", "drag", "scroll",
            "type_text", "press_key", "reload_page", "element_at", "navigate",
            "page_state", "page_info", "video_info", "list_pages",
+           "clickable_elements", "snap_click_target",
            "move_out", "move_in", "resize", "WindowError"]
 
 DEFAULT_PORT = 9222     # Edge 的调试端口，和 run.py 里启动时用的一致
@@ -174,10 +175,54 @@ _PAGE_JS = """(() => {
   const selCount = countSel('[aria-checked="true"],[aria-selected="true"],'
                             + '[class*="selected"],[class*="checked"]');
 
+  // 视频状态（和 video_info 同一套扫描）：点播放/暂停、拖进度条都不改地址/勾选/弹窗，
+  // 以前 _facts 会把这种点击报成"没变化"，模型以为点偏了又去点一次，反而把视频点停。
+  let vid = null;
+  const scanVideo = (doc, depth) => {
+    if (!doc || depth > 3 || vid) return;
+    try {
+      for (const v of doc.querySelectorAll('video')) {
+        vid = {paused: !!v.paused, ended: !!v.ended,
+               t: Math.round(v.currentTime || 0), dur: Math.round(v.duration || 0)};
+        return;
+      }
+    } catch (e) {}
+    try {
+      for (const f of doc.querySelectorAll('iframe')) {
+        let inner = null;
+        try { inner = f.contentDocument; } catch (e) { inner = null; }
+        if (inner) scanVideo(inner, depth + 1);
+      }
+    } catch (e) {}
+  };
+  scanVideo(document, 0);
+
+  // 页面内容签名：可读文档的"文字总长 + 元素数"（只取长度，不取文字内容——
+  // 字体加密的文本本身不可信，但"长度变没变"是可靠的）。
+  // 用来发现事实里没覆盖的变化：切"章节测验"标签、题目翻页、iframe 里加载新内容，
+  // 这些不改地址、不改勾选数，以前全被报成"没变化"。
+  const textSig = (doc, depth) => {
+    let t = 0, e = 0;
+    try {
+      if (doc.body) t = (doc.body.textContent || '').length;
+      e = doc.getElementsByTagName('*').length;
+    } catch (err) {}
+    try {
+      if (depth < 2) for (const f of doc.querySelectorAll('iframe')) {
+        let inner = null;
+        try { inner = f.contentDocument; } catch (err) { inner = null; }
+        if (inner) { const s = textSig(inner, depth + 1); t += s.t; e += s.e; }
+      }
+    } catch (err) {}
+    return {t: t, e: e};
+  };
+  const sig = textSig(document, 0);
+
   return JSON.stringify({u: location.href, t: document.title,
                          h: h, vw: VW, vh: VH, y: Math.round(window.scrollY),
                          inners: keep, iframes: iframes, itop: itop,
-                         checked: checked, sel: selCount, dlg: dlg});
+                         checked: checked, sel: selCount, dlg: dlg,
+                         ts: sig.t, ec: sig.e, v: vid});
 })()"""
 
 
@@ -596,6 +641,94 @@ def element_at(x: int, y: int) -> dict:
     except ValueError:
         return {}
     return d if isinstance(d, dict) else {}
+
+
+def clickable_elements(limit: int = 400) -> list:
+    """当前屏所有可点元素（[{l,ty,w,h,x,y,tag,t}]，按弹窗优先、从上到下排序）。
+
+    **只给代码自己用**（点击前对齐坐标），不再画编号、不喂给模型。
+    复用 pageCapture 的枚举 JS：里面已经处理了 iframe 偏移、遮挡过滤和去重。
+    """
+    from pageCapture import elements_js
+    try:
+        raw = _require().eval(elements_js(limit))
+    except Exception:
+        return []
+    if not isinstance(raw, str) or not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return [e for e in data if isinstance(e, dict)]
+
+
+def _pick_click_target(elements: list, x: int, y: int,
+                       max_area: int = 30000, max_w: int = 700,
+                       max_h: int = 200, near: float = 14.0):
+    """从可点元素里挑"模型想点的那个"（纯函数，方便单测）。
+
+    1. 优先：包含点击点的元素，多个时取面积最小（最具体）的那个；
+    2. 其次：点在元素边缘外 near 像素内的（只对小元素做，避免把点击
+       拽到大卡片的中心），按边缘距离最近优先；
+    3. 太大（卡片/整块容器）的直接排除——把点击拽到它们中心反而会点空。
+    返回 (中心x, 中心y, 元素 dict) 或 None。
+    """
+    best = None
+    best_key = None
+    for el in elements:
+        if not isinstance(el, dict):
+            continue
+        try:
+            l = int(el.get("l"))
+            ty = int(el.get("ty"))
+            w = int(el.get("w"))
+            h = int(el.get("h"))
+            ex = int(el.get("x"))
+            ey = int(el.get("y"))
+        except (TypeError, ValueError):
+            continue
+        if w <= 0 or h <= 0:
+            continue
+        if w > max_w or h > max_h or w * h > max_area:
+            continue
+        inside = (l - 4 <= x <= l + w + 4) and (ty - 4 <= y <= ty + h + 4)
+        dist = ((ex - x) ** 2 + (ey - y) ** 2) ** 0.5
+        if inside:
+            key = (0, w * h, dist)       # 包含：越具体（越小）优先
+        else:
+            # 点到元素矩形的距离（超出边缘多少像素）
+            dx = max(l - x, 0, x - (l + w))
+            dy = max(ty - y, 0, y - (ty + h))
+            edge = (dx * dx + dy * dy) ** 0.5
+            small = (w <= 420 and h <= 90 and w * h <= 15000)
+            if not (small and edge <= near):
+                continue
+            key = (1, edge, dist)        # 邻近：越近优先
+        if best_key is None or key < best_key:
+            best_key = key
+            best = (ex, ey, el)
+    return best
+
+
+def snap_click_target(x: int, y: int):
+    """把 (x, y) 对齐到最近可点元素的中心，返回 {x,y,tag,w,h} 或 None（找不到就 None）。
+
+    为什么：模型照网格读坐标难免差几个像素（实测差 10~60px 常见），
+    直接点经常落在元素边缘/隔壁/空白上——日志里 83% 的点击被报成"没变化"，
+    其中有相当一部分就是差这一点点。DOM 里的元素位置是准的（不受字体加密影响），
+    所以真正点击前把点吸附到目标元素中心，模型侧仍然只看到坐标、没有编号，
+    不会再有旧编号干扰上下文的问题。
+    """
+    els = clickable_elements()
+    got = _pick_click_target(els, int(x), int(y))
+    if not got:
+        return None
+    ex, ey, el = got
+    return {"x": ex, "y": ey, "tag": el.get("tag"),
+            "w": el.get("w"), "h": el.get("h")}
 
 
 def drag(x1: int, y1: int, x2: int, y2: int, steps: int = 10,

@@ -30,7 +30,7 @@ from typing import Optional, Tuple
 from PIL import Image
 
 __all__ = ["init", "get_frame", "snapshot", "has_frame", "frame_age",
-           "add_grid", "annotate", "CaptureError"]
+           "add_grid", "annotate", "elements_js", "CaptureError"]
 
 DEFAULT_PORT = 9222
 FRAME_INTERVAL = 0.25    # 后台抓帧间隔（秒）。CDP 截图一次 40-70ms，别排太密
@@ -286,6 +286,16 @@ _ELEMENTS_JS = """(() => {
 # 的编号去点当前帧，或者为了对上一个编号反复点同一个位置。
 # 现在不再给元素编号，模型只看网格坐标（x/y）点击。
 # 元素枚举 JS（_ELEMENTS_JS）保留但已停用，以后要用再打开。
+
+
+def elements_js(limit: int = 400) -> str:
+    """返回可点元素枚举的 JS（limit 控制最多返回多少个元素）。
+
+    **只给代码自己用**：点击前把模型给的坐标对齐到最近可点元素的中心
+    （window_control.snap_click_target），不再画编号、不喂给模型——
+    编号每帧都变，模型会被上下文里的旧编号干扰（见上面注释）。
+    """
+    return _ELEMENTS_JS.replace("keep.slice(0, 90)", f"keep.slice(0, {int(limit)})")
 
 
 def annotate(img, elements=None):

@@ -1,58 +1,40 @@
 @echo off
-chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
 title AutoXXT
 
 echo ============================================
-echo   AutoXXT ä¸€é”®å¯åŠ¨
+echo   AutoXXT Ò»¼üÆô¶¯
 echo ============================================
 echo.
 
-rem ---- 1) æ‰¾ autoxxt ç¯å¢ƒçš„ python.exe ----
-rem å½“å‰å·²æ¿€æ´» conda ç¯å¢ƒæ—¶ä¼˜å…ˆç”¨å®ƒçš„ python
+rem ---- ÕÒ autoxxt »·¾³µÄ python.exe ----
 set "PY="
-if defined CONDA_PREFIX if exist "%CONDA_PREFIX%\python.exe" set "PY=%CONDA_PREFIX%\python.exe"
-
-rem å¦åˆ™åœ¨å¸¸è§ conda å®‰è£…ä½ç½®é‡Œæ‰¾ autoxxt ç¯å¢ƒï¼ˆä¸ä¾èµ– conda åˆå§‹åŒ–ï¼‰
-if not defined PY (
-  for %%R in (
-    "E:\anaconda3"
-    "E:\Anaconda3"
-    "D:\anaconda3"
-    "D:\Anaconda3"
-    "C:\anaconda3"
-    "C:\ProgramData\Anaconda3"
-    "C:\ProgramData\Miniconda3"
-    "%USERPROFILE%\anaconda3"
-    "%USERPROFILE%\miniconda3"
-  ) do (
-    if not defined PY if exist "%%~R\envs\autoxxt\python.exe" set "PY=%%~R\envs\autoxxt\python.exe"
-  )
-)
-
-rem æœ€åé€€å› PATH é‡Œçš„ pythonï¼ˆä¸‡ä¸€ä½ ç›´æ¥ pip install åœ¨åˆ«å¤„ï¼‰
-if not defined PY (
-  for %%P in (python.exe python3.exe) do (
-    if not defined PY for /f "delims=" %%F in ('where %%P 2^>nul') do (
-      if not defined PY set "PY=%%F"
-    )
-  )
-)
+if /i "%CONDA_DEFAULT_ENV%"=="autoxxt" if exist "%CONDA_PREFIX%\python.exe" set "PY=%CONDA_PREFIX%\python.exe"
+if not defined PY if exist "E:\anaconda3\envs\autoxxt\python.exe" set "PY=E:\anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "E:\Anaconda3\envs\autoxxt\python.exe" set "PY=E:\Anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "D:\anaconda3\envs\autoxxt\python.exe" set "PY=D:\anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "D:\Anaconda3\envs\autoxxt\python.exe" set "PY=D:\Anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "C:\anaconda3\envs\autoxxt\python.exe" set "PY=C:\anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "C:\ProgramData\Anaconda3\envs\autoxxt\python.exe" set "PY=C:\ProgramData\Anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "C:\ProgramData\Miniconda3\envs\autoxxt\python.exe" set "PY=C:\ProgramData\Miniconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "%USERPROFILE%\anaconda3\envs\autoxxt\python.exe" set "PY=%USERPROFILE%\anaconda3\envs\autoxxt\python.exe"
+if not defined PY if exist "%USERPROFILE%\miniconda3\envs\autoxxt\python.exe" set "PY=%USERPROFILE%\miniconda3\envs\autoxxt\python.exe"
+if not defined PY for /f "delims=" %%F in ('where python 2^>nul') do if not defined PY set "PY=%%F"
 
 if not defined PY (
-  echo [é”™è¯¯] æ²¡æ‰¾åˆ° Pythonï¼Œè¯·å…ˆå»ºç¯å¢ƒï¼š
+  echo [´íÎó] Ã»ÕÒµ½ Python£¬ÇëÏÈ½¨»·¾³£º
   echo     conda create -n autoxxt python=3.11 -y
   echo     conda activate autoxxt
   echo     pip install -r requirements.txt
   echo.
-  echo ç„¶åé‡æ–°åŒå‡»æœ¬è„šæœ¬å³å¯ã€‚
+  echo È»ºóÖØĞÂË«»÷±¾½Å±¾¼´¿É¡£
   pause
   exit /b 1
 )
 
-echo ä½¿ç”¨ Pythonï¼š%PY%
-echo æ­£åœ¨å¯åŠ¨ AutoXXTï¼ˆé¦–æ¬¡ä¼šæ‹‰èµ·å¸¦è°ƒè¯•ç«¯å£çš„ Edgeï¼Œç™»å½•ä¸€æ¬¡å³å¯ï¼‰...
+echo Ê¹ÓÃ Python£º%PY%
+echo ÕıÔÚÆô¶¯ AutoXXT£¨Ê×´Î»áÀ­Æğ´øµ÷ÊÔ¶Ë¿ÚµÄ Edge£¬µÇÂ¼Ò»´Î¼´¿É£©...
 echo.
 
 "%PY%" -u run.py
@@ -60,8 +42,8 @@ set "CODE=%ERRORLEVEL%"
 
 if not "%CODE%"=="0" (
   echo.
-  echo [é€€å‡º] run.py è¿”å›é”™è¯¯ç  %CODE%ã€‚
-  echo è¯¦ç»†åŸå› çœ‹ï¼šruns\startup_error.txt
+  echo [ÍË³ö] run.py ·µ»Ø´íÎóÂë %CODE%¡£
+  echo ÏêÏ¸Ô­Òò¿´£ºruns\startup_error.txt
   echo.
   pause
   exit /b %CODE%

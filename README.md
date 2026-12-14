@@ -25,10 +25,14 @@
 | `window_control.py` | CDP 输入：点击 / 拖动 / 滚动 / 打字 / 按键，页面状态查询，窗口挪动 |
 | `brain.py` | 决策：把截图交给多模态模型，拿回一个动作；维护对话历史与日志 |
 | `run.py` | 图形界面：左边实时画面 + 控制面板，右边对话区 |
+| `start.bat` | Windows 一键启动脚本（自动找 `autoxxt` 环境的 Python） |
 
 运行产物（不提交）：`runs/brain.log`（完整决策日志）、`runs/startup_error.txt`（启动异常）。
 
 ## 快速开始
+
+**Windows 一键启动**：双击 `start.bat`（自动找 `autoxxt` 环境的 Python 并启动；找不到会提示先建环境）。
+命令行方式：
 
 ```bash
 conda create -n autoxxt python=3.11 -y
